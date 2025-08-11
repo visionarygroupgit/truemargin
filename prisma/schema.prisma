@@ -1,0 +1,184 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  USER
+}
+
+enum Plan {
+  SOLO
+  TEAM
+  ENTERPRISE
+}
+
+model FinancialInstitution {
+  id                    String                  @id @default(cuid())
+  name                  String
+  adminUserId           String                  // Clerk ID of admin
+  stripeCustomerId      String?
+  stripeSubscriptionId  String?
+  plan                  Plan
+  seatCount             Int
+  activeUserCount       Int                     @default(0)
+  createdAt             DateTime                @default(now())
+  updatedAt             DateTime                @updatedAt
+
+  users                 UserProfile[]           @relation("InstitutionUsers")
+  ProductDefault        ProductDefault[]
+  InstitutionSettings   InstitutionSettings[]
+  Deal                  Deal[]
+  CreditRiskTier        CreditRiskTier[]
+  CostMatrix            CostMatrix[]
+  AnnualLossRate        AnnualLossRate[]
+
+  @@unique([adminUserId])
+}
+
+model UserProfile {
+  id                      String                  @id @default(cuid())
+  clerkId                 String                  @unique
+  email                   String
+  fullName                String
+  institution             FinancialInstitution?    @relation("InstitutionUsers", fields: [financialInstitutionId], references: [id])
+  financialInstitutionId  String?
+  plan                    Plan?
+  stripeCustomerId        String?
+  stripeSessionId         String?
+  createdAt               DateTime                @default(now())
+  role                    Role                    @default(USER)
+  loanGoal                Int?
+  depositGoal             Int?
+
+  Customer                Customer[]
+  Deal                    Deal[]
+
+  @@index([financialInstitutionId])
+}
+
+model Customer {
+  id                     String         @id @default(cuid())
+  name                   String
+  email                  String?        @unique
+  ownerId                String
+  owner                  UserProfile    @relation(fields: [ownerId], references: [id])
+  averageLoanBalance     Float          @default(0)
+  averageDepositBalance  Float          @default(0)
+  createdAt              DateTime       @default(now())
+  updatedAt              DateTime       @updatedAt
+
+  Deal                   Deal[]
+}
+
+model Deal {
+  id                 String         @id @default(uuid())
+  customerId         String
+  productId          String?
+  userId             String
+  institutionId      String
+
+  loanAmount         Float
+  interestRate       Float
+  termMonths         Int
+  amortization       Int
+  feesPercent        Float
+  feesFlat           Float
+  prepaymentPenalty  Float?
+  expectedLife       Int
+  dateOpened         DateTime
+
+  netInterestIncome  Float?
+  netIncome          Float?
+  roe                Float?
+  roa                Float?
+  breakEvenRate      Float?
+
+  riskRating         Int?           // Used for PD, LGD, etc.
+  dealType           String?        // "new" or "renewal"
+  sizeTier           String?        // "<1MM", "1-5MM", etc.
+  calcVersion        String?        // Optional for version tracking
+
+  createdAt          DateTime       @default(now())
+
+  user               UserProfile     @relation(fields: [userId], references: [id])
+  institution        FinancialInstitution @relation(fields: [institutionId], references: [id])
+  customer           Customer        @relation(fields: [customerId], references: [id])
+}
+
+model ProductDefault {
+  id                 String         @id @default(uuid())
+  institutionId      String
+  name               String
+  capitalRequirement Float          // e.g. 10%
+  fundingCurve       String         // 'Prime', 'SOFR', etc.
+  defaultRate        Float
+  amortizationTerm   Int
+  expectedLife       Int
+  originationCost    Float
+  servicingCost      Float
+  riskPremium        Float
+  createdAt          DateTime       @default(now())
+
+  institution        FinancialInstitution @relation(fields: [institutionId], references: [id])
+
+  @@unique([institutionId, name])
+}
+
+model InstitutionSettings {
+  id                 String         @id @default(uuid())
+  institutionId      String         @unique
+  taxRate            Float
+  targetROE          Float
+  targetROA          Float
+  pdDefault          Float          // Fallback PD
+  lgdDefault         Float          // Fallback LGD
+  breakEvenThreshold Float
+  createdAt          DateTime       @default(now())
+
+  institution        FinancialInstitution @relation(fields: [institutionId], references: [id])
+}
+
+model CreditRiskTier {
+  id                 String         @id @default(uuid())
+  institutionId      String
+  riskRating         Int            // 1–10
+  probabilityDefault Float
+  lossGivenDefault   Float
+  createdAt          DateTime       @default(now())
+
+  institution        FinancialInstitution @relation(fields: [institutionId], references: [id])
+
+  @@unique([institutionId, riskRating])
+}
+
+model CostMatrix {
+  id                 String         @id @default(uuid())
+  institutionId      String
+  productName        String
+  dealType           String         // "new" or "renewal"
+  sizeTier           String         // "<1MM", "1-5MM", etc.
+  originationCost    Float
+  servicingCost      Float
+  createdAt          DateTime       @default(now())
+
+  institution        FinancialInstitution @relation(fields: [institutionId], references: [id])
+}
+
+model AnnualLossRate {
+  id                 String         @id @default(uuid())
+  institutionId      String
+  riskRating         Int
+  loanDurationYears  Int
+  annualLossRate     Float
+  createdAt          DateTime       @default(now())
+
+  institution        FinancialInstitution @relation(fields: [institutionId], references: [id])
+
+  @@unique([institutionId, riskRating, loanDurationYears])
+}
